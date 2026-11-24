@@ -365,6 +365,7 @@ describe('createSessionRunEndReporter for the run that finishes its card', () =>
             revokedAt,
           }) as never,
         listWorkItemSubscribers: async () => [{ sessionId: 'follower', threadId: 'follower-thread' }] as never,
+        listDeferredDecisions: async () => [],
         getForProject: async () =>
           ({
             title: 'Fix it',
@@ -427,6 +428,7 @@ describe('createSessionApprovalNotifier', () => {
             { sessionId: 'follower', threadId: 'follower-thread' },
             { sessionId: 'worker', threadId: 'worker-thread' },
           ] as never,
+        listDeferredDecisions: async () => [],
         getForProject: async () =>
           ({
             title: 'Fix it',

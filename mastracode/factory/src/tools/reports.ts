@@ -5,6 +5,7 @@
  * sends it, so each run produces exactly one final report per recipient.
  */
 
+import { isHumanActorId } from '@internal/factory-contract';
 import type {
   NotificationPriority,
   NotificationsStorage,
@@ -130,7 +131,8 @@ function reportedAt(record: { createdAt: Date; updatedAt: Date; coalescedCount?:
  * Whether the newest report `senderSessionId` put on the recipient thread is
  * already this exact `failed` backstop. A session stuck failing the same way
  * (a run that dies before the model, restarted over and over) then reports
- * once, not once per attempt; any other report in between resets it.
+ * once, not once per attempt; any other report in between resets it, and
+ * so does a person starting the card's stage again (`kickoffId`).
  */
 export async function repeatsLastFailure(
   notifications: FactoryReporting['notifications'],
@@ -138,10 +140,17 @@ export async function repeatsLastFailure(
     senderSessionId,
     recipientThreadId,
     summary,
-  }: { senderSessionId: string; recipientThreadId: string; summary: string },
+    kickoffId,
+  }: { senderSessionId: string; recipientThreadId: string; summary: string; kickoffId?: string },
 ): Promise<boolean> {
   const last = await lastReport(notifications, { senderSessionId, recipientThreadId });
-  return last?.kind === 'failed' && last.attributes?.backstop === 'true' && last.summary === summary;
+  return (
+    last?.kind === 'failed' &&
+    last.attributes?.backstop === 'true' &&
+    last.summary === summary &&
+    // A person started the stage again: its failure is news to whoever asked, however it repeats.
+    (kickoffId === undefined || last.attributes?.kickoff === kickoffId)
+  );
 }
 
 /**
@@ -149,13 +158,16 @@ export async function repeatsLastFailure(
  * already says it is done. A session woken again after it finished (a PR it
  * subscribed to gets comments, reviews and CI results) ends each of those runs
  * with nothing new to say, so the follower hears "finished" once, not per wake.
+ * A person starting the stage again after that (`kickoffAt`) is waiting to hear
+ * how it went, so a "done" from before then doesn't count.
  */
 async function alreadyReportedDone(
   notifications: FactoryReporting['notifications'],
-  target: { senderSessionId: string; recipientThreadId: string },
+  { kickoffAt, ...target }: { senderSessionId: string; recipientThreadId: string; kickoffAt?: Date },
 ): Promise<boolean> {
   const last = await lastReport(notifications, target);
-  return last?.kind === 'done' || (last?.kind === 'reply' && last.attributes?.status === 'done');
+  const done = last?.kind === 'done' || (last?.kind === 'reply' && last.attributes?.status === 'done');
+  return done && !(kickoffAt && reportedAt(last) < kickoffAt);
 }
 
 export function reportNotification({
@@ -262,6 +274,7 @@ export async function sendRunEndReport(
     outcome,
     subject,
     attributes = {},
+    kickoff,
   }: {
     sender: FactoryReportSender;
     recipients: FactoryDeliveryTarget[];
@@ -270,6 +283,8 @@ export async function sendRunEndReport(
     /** Who finished, e.g. "The work session for #12". */
     subject: string;
     attributes?: Record<string, string>;
+    /** The person's latest start of the card's stage: its decision id and when they released it. */
+    kickoff?: { id: string; at: Date };
   },
 ): Promise<FactoryRunEndResult> {
   const kinds = outcome.status === 'blocked' ? ['blocked'] : ['done', 'failed'];
@@ -293,6 +308,7 @@ export async function sendRunEndReport(
       ...attributes,
       backstop: 'true',
       ...(outcome.status === 'failed' && outcome.failureCode ? { 'failure-code': outcome.failureCode } : {}),
+      ...(outcome.status === 'failed' && kickoff ? { kickoff: kickoff.id } : {}),
       ...(outcome.status === 'blocked' && outcome.toolName ? { 'parked-tool': outcome.toolName } : {}),
       ...(outcome.status === 'blocked' && outcome.toolCallId ? { 'tool-call-id': outcome.toolCallId } : {}),
       ...(outcome.status === 'blocked' && (outcome.approval || outcome.decision) ? { 'waiting-for': 'approval' } : {}),
@@ -322,6 +338,7 @@ export async function sendRunEndReport(
       (await alreadyReportedDone(reporting.notifications, {
         senderSessionId: sender.sessionId,
         recipientThreadId: recipient.threadId,
+        ...(kickoff ? { kickoffAt: kickoff.at } : {}),
       }))
     ) {
       continue;
@@ -332,6 +349,7 @@ export async function sendRunEndReport(
         senderSessionId: sender.sessionId,
         recipientThreadId: recipient.threadId,
         summary: message,
+        ...(kickoff ? { kickoffId: kickoff.id } : {}),
       }))
     ) {
       continue;
@@ -353,12 +371,38 @@ export interface FactoryRunEndInput {
 
 export type FactoryRunEndReporter = (input: FactoryRunEndInput) => Promise<FactoryRunEndResult>;
 
+/** How many of a card's newest decisions are read to find the one that started its role's run. */
+const KICKOFF_SCAN = 20;
+
+/**
+ * The newest decision that started `role` on the card, when a person released it, and when they did. Retries keep
+ * the decision; starting the stage again makes a new one. Automatic starts (a rule re-entering the
+ * stage on a push) are not counted, so a card failing the same way on every push reports once.
+ */
+async function currentKickoff(
+  workItems: Pick<WorkItemsStorage, 'listDeferredDecisions'>,
+  {
+    orgId,
+    factoryProjectId,
+    workItemId,
+    role,
+  }: { orgId: string; factoryProjectId: string; workItemId: string; role: string },
+): Promise<{ id: string; at: Date } | undefined> {
+  const decisions = await workItems.listDeferredDecisions(orgId, factoryProjectId, {
+    workItemId,
+    newest: KICKOFF_SCAN,
+  });
+  const kickoff = decisions.findLast(record => record.decision.type === 'invokeSkill' && record.decision.role === role);
+  if (!kickoff?.approvedAt || !isHumanActorId(kickoff.approvedBy ?? undefined)) return undefined;
+  return { id: kickoff.id, at: kickoff.approvedAt };
+}
+
 /** The backstop for a work-item run: reports to the item's subscribers. Failures are logged, never thrown. */
 export function createWorkItemRunEndReporter({
   workItems,
   reporting,
 }: {
-  workItems: Pick<WorkItemsStorage, 'listWorkItemSubscribers' | 'getForProject'>;
+  workItems: Pick<WorkItemsStorage, 'listWorkItemSubscribers' | 'getForProject' | 'listDeferredDecisions'>;
   /** Resolved per report: the controller exists only once the mount is up. */
   reporting: () => Promise<FactoryReporting | null>;
 }): FactoryRunEndReporter {
@@ -373,6 +417,7 @@ export function createWorkItemRunEndReporter({
       });
       if (recipients.length === 0) return { waiting: false };
       const { label, attributes } = await workItemReportAttributes(workItems, input);
+      const kickoff = input.outcome.status === 'blocked' ? undefined : await currentKickoff(workItems, input);
       return await sendRunEndReport(resolved, {
         sender: input.sender,
         recipients,
@@ -380,6 +425,7 @@ export function createWorkItemRunEndReporter({
         outcome: input.outcome,
         subject: `The ${input.role} session for ${label}`,
         attributes,
+        ...(kickoff ? { kickoff } : {}),
       });
     } catch (error) {
       console.warn('[Factory reports] Unable to send the run-end report.', error);
@@ -524,7 +570,11 @@ interface SessionReportDependencies {
   sessions: Pick<SourceControlSessionLookup, 'getBySessionId'>;
   workItems: Pick<
     WorkItemsStorage,
-    'findActiveRunBindingForSession' | 'findRunBindingBySession' | 'listWorkItemSubscribers' | 'getForProject'
+    | 'findActiveRunBindingForSession'
+    | 'findRunBindingBySession'
+    | 'listWorkItemSubscribers'
+    | 'getForProject'
+    | 'listDeferredDecisions'
   >;
   reporting: () => Promise<FactoryReporting | null>;
 }

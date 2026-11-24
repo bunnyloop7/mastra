@@ -76,11 +76,17 @@ export function observeSessionRunReports(
   let parked: ParkedTool | undefined;
   let lastError: string | undefined;
   let since = new Date();
+  /** When the current run started; a failure is judged on this run alone. */
+  let runStartedAt: Date | undefined;
   const settle = (work: Promise<void>) =>
     void work.catch(error => {
       console.warn('[Factory reports] Unable to report on a session run.', error);
     });
   return session.subscribe(event => {
+    if (event.type === 'agent_start') {
+      runStartedAt = new Date();
+      return;
+    }
     if (event.type === 'tool_suspended' || event.type === 'tool_approval_required') {
       parked = {
         toolName: event.toolName,
@@ -111,7 +117,10 @@ export function observeSessionRunReports(
     if (outcome.status === 'blocked' && outcome.toolCallId && answersItself?.(outcome.toolCallId)) return;
     // Move the window now, so a run that starts before this report settles is judged on its own;
     // reports made up to the end, including its last millisecond, belong to the run that ended.
-    const runSince = since;
+    // A stopped run's window carries on, so the agent's reports in it still count for the run
+    // that continues its work; but a report it made before it was stopped says nothing about why
+    // this run failed.
+    const runSince = outcome.status === 'failed' && runStartedAt && runStartedAt > since ? runStartedAt : since;
     since = new Date(Date.now() + 1);
     settle(report(outcome, runSince));
   });

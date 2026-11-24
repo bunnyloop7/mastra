@@ -395,6 +395,7 @@ describe('createWorkItemRunEndReporter', () => {
           metadata: {},
         }) as never,
     ),
+    listDeferredDecisions: vi.fn(async () => []),
   });
 
   it('reports to every subscriber but the sender, labelled with the item and role', async () => {
@@ -417,6 +418,138 @@ describe('createWorkItemRunEndReporter', () => {
       summary: 'The work session for #7 finished.',
       attributes: { 'work-item': '#7', role: 'work' },
     });
+  });
+
+  it('reports a repeat failure again when a person starts the stage again, not for retries or automatic starts', async () => {
+    // The guard compares creation times; keep each report in its own millisecond.
+    vi.useFakeTimers({ toFake: ['Date'], now: 0 });
+    onTestFinished(() => void vi.useRealTimers());
+    const env = reporting();
+    const decisions: Array<{
+      id: string;
+      approvedBy: string | null;
+      approvedAt: Date | null;
+      decision: Record<string, unknown>;
+    }> = [];
+    const kickoff = (id: string, approvedBy: string | null) =>
+      decisions.push({
+        id,
+        approvedBy,
+        approvedAt: approvedBy ? new Date() : null,
+        decision: { type: 'invokeSkill', role: 'review' },
+      });
+    const report = createWorkItemRunEndReporter({
+      workItems: {
+        ...workItems([subscriber('item-7', 'session-1')]),
+        listDeferredDecisions: vi.fn(async () => [
+          ...decisions,
+          // A later decision for another role or of another type is not the run's kickoff.
+          {
+            id: 'move',
+            approvedBy: 'user-1',
+            approvedAt: new Date(0),
+            decision: { type: 'transition', stage: 'pr-review' },
+          },
+          {
+            id: 'work',
+            approvedBy: 'user-1',
+            approvedAt: new Date(0),
+            decision: { type: 'invokeSkill', role: 'work' },
+          },
+        ]) as never,
+      },
+      reporting: async () => env.reporting,
+    });
+    const fail = () => {
+      vi.setSystemTime(Date.now() + 1000);
+      return report({
+        orgId: 'org-1',
+        factoryProjectId: 'project-1',
+        workItemId: 'item-7',
+        role: 'review',
+        sender: SENDER,
+        since: new Date(),
+        outcome: { status: 'failed', reason: 'the run ended in error: Anthropic sign-in expired.' },
+      });
+    };
+    kickoff('first-start', 'user-1');
+    await fail();
+    await fail();
+    await fail();
+    expect(env.deliveries).toHaveLength(1);
+    // Someone reruns the review; its runs fail the same way.
+    kickoff('rerun', 'user-1');
+    await fail();
+    await fail();
+    expect(env.deliveries).toHaveLength(2);
+    expect(env.deliveries[1]!.notification).toMatchObject({
+      summary: 'The review session for #7 failed: the run ended in error: Anthropic sign-in expired.',
+      attributes: { kickoff: 'rerun' },
+    });
+    // A rule starts the review again on a push: the same failure isn't news.
+    kickoff('on-push', null);
+    await fail();
+    expect(env.deliveries).toHaveLength(2);
+  });
+
+  it('says a review finished again when a person reruns it, but not when its PR wakes it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 0 });
+    onTestFinished(() => void vi.useRealTimers());
+    const tick = () => vi.setSystemTime(Date.now() + 1000);
+    const env = reporting();
+    const decisions: Array<{ id: string; approvedBy: string | null; approvedAt: Date | null; decision: object }> = [];
+    const kickoff = (id: string, approvedBy: string | null) => {
+      tick();
+      decisions.push({
+        id,
+        approvedBy,
+        approvedAt: approvedBy ? new Date() : null,
+        decision: { type: 'invokeSkill', role: 'review' },
+      });
+    };
+    const report = createWorkItemRunEndReporter({
+      workItems: {
+        ...workItems([subscriber('item-7', 'session-1')]),
+        listDeferredDecisions: vi.fn(async () => decisions) as never,
+      },
+      reporting: async () => env.reporting,
+    });
+    const finish = () => {
+      tick();
+      return report({
+        orgId: 'org-1',
+        factoryProjectId: 'project-1',
+        workItemId: 'item-7',
+        role: 'review',
+        sender: SENDER,
+        since: new Date(),
+        outcome: { status: 'done' },
+      });
+    };
+    kickoff('first-review', 'user-1');
+    await finish();
+    // Comments and CI results on the PR wake the session; nothing new to say.
+    await finish();
+    expect(env.deliveries).toHaveLength(1);
+    // The person asks for the review again, twice.
+    kickoff('once-again', 'user-1');
+    await finish();
+    await finish();
+    kickoff('one-more-time', 'user-1');
+    await finish();
+    expect(env.deliveries.map(entry => entry.notification.summary)).toEqual([
+      'The review session for #7 finished.',
+      'The review session for #7 finished.',
+      'The review session for #7 finished.',
+    ]);
+    // The agent posts its own verdict, then a wake ends with nothing new.
+    tick();
+    await env.agentReport('done', SENDER, { sessionId: 'session-1', threadId: 'thread-session-1' });
+    await finish();
+    // A rule restarts the review on a push: that is not a person asking.
+    kickoff('on-push', null);
+    await finish();
+    expect(env.deliveries).toHaveLength(3);
   });
 
   it('never throws when delivery fails', async () => {
