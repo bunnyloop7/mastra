@@ -574,6 +574,29 @@ describe('The traces page in an app other than Studio', () => {
       });
     });
 
+    it('hands the trace, its root and the feedback options to the Review view', async () => {
+      const renderReview = vi.fn<NonNullable<TracesExplorerPanelProps['renderReview']>>(() => <p>Host review</p>);
+      openSpan({ renderReview });
+
+      fireEvent.click(await screen.findByRole('tab', { name: 'Review' }));
+
+      expect(await screen.findByText('Host review')).toBeTruthy();
+      expect(renderReview).toHaveBeenLastCalledWith({
+        traceId: TRACE_THREAD_ITEM_ID,
+        rootSpan: expect.objectContaining({ spanId: 'agent-root' }),
+        withFeedback: true,
+        feedbackOptions: FEEDBACK_OPTIONS,
+        onScoreSelect: expect.any(Function),
+      });
+    });
+
+    it('opens on the side view the host asks for', async () => {
+      openSpan({ renderReview: () => <p>Host review</p>, defaultSideView: 'review' });
+
+      expect(await screen.findByText('Host review')).toBeTruthy();
+      expect(screen.getByRole('tab', { name: 'Review' }).getAttribute('aria-selected')).toBe('true');
+    });
+
     it("hands the options to the open span's feedback view", async () => {
       const renderSpanFeedback = vi.fn<NonNullable<TracesExplorerPanelProps['renderSpanFeedback']>>(() => null);
       openSpan({ renderSpanFeedback });

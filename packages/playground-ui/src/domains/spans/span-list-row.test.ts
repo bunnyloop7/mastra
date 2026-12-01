@@ -1,0 +1,61 @@
+import type { SpanRow } from '@mastra/react/hooks/traces';
+import { describe, expect, it } from 'vitest';
+import { spanToListRow, toolInputSummary, toolOutputSummary } from './span-list-row';
+
+describe('toolInputSummary', () => {
+  it('names the tool and its first argument', () => {
+    expect(toolInputSummary('view', '{"path":"src/run.ts","offset":871,"limit":32}')).toBe('view: src/run.ts');
+  });
+
+  it('reads the first argument off a preview cut mid-way', () => {
+    expect(toolInputSummary('execute_command', '{"command":"python3 - <<\'PY\'\\nimport json\\nfor p in…')).toBe(
+      "execute_command: python3 - <<'PY' import json for p in…",
+    );
+  });
+
+  it('keeps a non-string first argument', () => {
+    expect(toolInputSummary('sleep', '{"ms":250}')).toBe('sleep: 250');
+  });
+
+  it('leaves a preview that is not an object alone', () => {
+    expect(toolInputSummary('echo', 'hello')).toBe('hello');
+    expect(toolInputSummary('echo', undefined)).toBeUndefined();
+  });
+});
+
+describe('toolOutputSummary', () => {
+  it('keeps text output', () => {
+    expect(toolOutputSummary('31 matches across 7 files')).toBe('31 matches across 7 files');
+  });
+
+  it('shows the first value of an object output', () => {
+    expect(toolOutputSummary('{"result":"ok","count":2}')).toBe('ok');
+  });
+});
+
+describe('spanToListRow', () => {
+  const span = {
+    traceId: 't1',
+    spanId: 's1',
+    parentSpanId: 'p1',
+    name: "tool: 'view'",
+    spanType: 'tool_call',
+    entityType: 'tool',
+    entityId: 'view',
+    entityName: 'view',
+    inputPreview: '{"path":"src/run.ts"}',
+    outputPreview: 'file contents',
+    startedAt: '2026-11-20T00:00:00.000Z',
+  } as unknown as SpanRow;
+
+  it('summarizes a tool span instead of showing its JSON', () => {
+    const row = spanToListRow(span);
+    expect(row.inputPreview).toBe('view: src/run.ts');
+    expect(row.outputPreview).toBe('file contents');
+  });
+
+  it('leaves other spans as they are', () => {
+    const row = spanToListRow({ ...span, spanType: 'model_generation', inputPreview: '{"a":1}' });
+    expect(row.inputPreview).toBe('{"a":1}');
+  });
+});

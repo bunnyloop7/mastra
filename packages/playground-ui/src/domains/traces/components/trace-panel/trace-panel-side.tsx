@@ -13,6 +13,7 @@ import { Tab, TabList, Tabs } from '@/ds/components/Tabs';
 import { IconChatBubble7 } from '@/ds/icons/central/IconChatBubble7';
 import { IconChatBubble7Plus } from '@/ds/icons/central/IconChatBubble7Plus';
 import { IconChatBubbles } from '@/ds/icons/central/IconChatBubbles';
+import { IconChecklist } from '@/ds/icons/central/IconChecklist';
 import { Icon } from '@/ds/icons/Icon';
 import { ScorersIcon } from '@/ds/icons/ScorersIcon';
 import { cn } from '@/utils/cn';
@@ -20,6 +21,13 @@ import { cn } from '@/utils/cn';
 export interface TracePanelSideProps {
   /** The Messages view, typically a `TracePanel.Messages`. */
   messages?: ReactNode;
+  /**
+   * The Review view: the host's own place to judge the trace, e.g. its annotations together with the
+   * trace's feedback and scores. A host that fills it usually leaves `feedback` and `scores` empty.
+   */
+  review?: ReactNode;
+  /** Shown after the Review label. */
+  reviewCount?: ReactNode;
   /** The Feedback view: whatever feedback UI the host renders with its data (e.g. `FeedbackThread`). */
   feedback?: ReactNode;
   /** Shown after the Feedback label, e.g. `Feedback (3)`. */
@@ -46,11 +54,14 @@ interface SideViewSlot {
 
 /**
  * The column next to the spans, one view at a time: one tab per view slot the host filled, in the order
- * Messages, Feedback, Scores. A view picked for another trace, or by the root (Scores once a scorer
- * started), falls back to the first one offered when this trace has no such view.
+ * Messages, Review, Feedback, Scores. A view picked for another trace, or by the root (Scores once a scorer
+ * started), falls back to the first one offered when this trace has no such view; Feedback and Scores fall
+ * back to Review first, since a Review view holds them.
  */
 export function TracePanelSide({
   messages,
+  review,
+  reviewCount,
   feedback,
   feedbackCount,
   scores,
@@ -73,6 +84,8 @@ export function TracePanelSide({
   const views: SideViewSlot[] = [];
   if (messages)
     views.push({ value: 'messages', label: 'Messages', icon: <IconChatBubble7 />, content: messages, flush: true });
+  if (review)
+    views.push({ value: 'review', label: 'Review', icon: <IconChecklist />, count: reviewCount, content: review });
   if (feedback)
     views.push({
       value: 'feedback',
@@ -84,7 +97,9 @@ export function TracePanelSide({
   if (scores)
     views.push({ value: 'scores', label: 'Scores', icon: <ScorersIcon />, count: scoresCount, content: scores });
   const chosen = sideView ?? defaultView;
-  const active = views.find(view => view.value === chosen) ?? views[0];
+  const find = (value: string | undefined) => views.find(view => view.value === value);
+  const active =
+    find(chosen) ?? (chosen === 'feedback' || chosen === 'scores' ? find('review') : undefined) ?? views[0];
 
   return (
     <TracePanelSideContext.Provider value={{ compact }}>

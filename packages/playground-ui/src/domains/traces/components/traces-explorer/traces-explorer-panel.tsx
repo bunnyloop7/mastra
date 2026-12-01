@@ -2,11 +2,16 @@ import type { GetScorerResponse } from '@mastra/client-js';
 import { EntityType } from '@mastra/core/observability';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useTraceListNavigation } from '../../hooks/use-trace-list-navigation';
 import type { FeedbackOptions } from '../feedback-options';
 import type { TraceNavigation } from '../trace-navigation';
-import type { TracePanelMessagesProps, TracePanelScoreDialogProps, TracePanelSpan } from '../trace-panel';
+import type {
+  TracePanelMessagesProps,
+  TracePanelScoreDialogProps,
+  TracePanelSpan,
+  TraceSideView,
+} from '../trace-panel';
 import { TraceSpanPanelView } from '../trace-span-panel-view';
+import { selectedRowIndex } from './traces-explorer-actions';
 import { useTracesConfig, useTracesList, useTracesSelection } from './traces-explorer-context';
 import type { TracesExplorerOpenTrace } from './traces-explorer-data';
 import { ScoreDataPanelView } from '@/domains/scores/components/score-data-panel-view';
@@ -28,6 +33,18 @@ export type TracesExplorerPanelThreadArgs = {
 /** What a feedback view needs: its trace (and span), and the root's `feedbackOptions`. */
 export type TracesExplorerPanelFeedbackArgs = { traceId: string; feedbackOptions?: FeedbackOptions };
 export type TracesExplorerPanelSpanFeedbackArgs = TracesExplorerPanelFeedbackArgs & { spanId: string };
+
+/** What a Review view needs: the trace, its displayed root, and how to show its feedback and scores. */
+export type TracesExplorerPanelReviewArgs = {
+  traceId: string;
+  /** The displayed root span, once the spans loaded. */
+  rootSpan: TracePanelSpan | undefined;
+  /** Feedback is on for this trace's root; a Review view shows the trace's feedback only then. */
+  withFeedback: boolean;
+  feedbackOptions?: FeedbackOptions;
+  /** Opens one of the root span's scores in the score drawer. */
+  onScoreSelect: (scoreId: string) => void;
+};
 
 export type TracesExplorerPanelDatasetDialogArgs = {
   traceId?: string;
@@ -60,6 +77,11 @@ export type TracesExplorerPanelProps = {
   spanInput?: ReactNode;
   /** Replaces the open span's Output tab (e.g. a part that loads the live tool cards when it opens). */
   spanOutput?: ReactNode;
+  /**
+   * The side column's Review view, e.g. the host's annotations together with the trace's feedback and
+   * scores. A host that renders it usually leaves `renderFeedback` and `renderScores` out.
+   */
+  renderReview?: (args: TracesExplorerPanelReviewArgs) => ReactNode;
   /** The trace's feedback, in the side column's Feedback view. Shown only when feedback is on. */
   renderFeedback?: (args: TracesExplorerPanelFeedbackArgs) => ReactNode;
   /** The open span's feedback, in its Feedback tab. Shown only when feedback is on. */
@@ -76,6 +98,15 @@ export type TracesExplorerPanelProps = {
   renderScoreDatasetDialog?: (args: ScoreDataPanelDatasetDialogArgs) => ReactNode;
   /** Host integration actions rendered alongside the trace controls. */
   headerActionsSlot?: (args: { traceId: string; spans: TracePanelSpan[] | undefined }) => ReactNode;
+  /** The side column's view until the reader picks another, e.g. `review` on a review list. */
+  defaultSideView?: TraceSideView;
+  /**
+   * Show Messages in the right-hand column, switched with the open span from its header, instead of in
+   * the side column, e.g. so the review form has the side column to itself on a review list.
+   */
+  messagesInSpanColumn?: boolean;
+  /** Hide the header's previous/next arrows, for a host that steps through its rows with its own controls. */
+  hideRowNavigation?: boolean;
 };
 
 type DatasetDialogTarget = { traceId: string; rootSpanId: string | undefined };
@@ -96,6 +127,7 @@ export function TracesExplorerPanel({
   renderMessages,
   spanInput,
   spanOutput,
+  renderReview,
   renderFeedback,
   renderSpanFeedback,
   renderScores,
@@ -104,10 +136,13 @@ export function TracesExplorerPanel({
   onOpenScoreTrace,
   renderScoreDatasetDialog,
   headerActionsSlot,
+  defaultSideView,
+  messagesInSpanColumn,
+  hideRowNavigation = false,
 }: TracesExplorerPanelProps) {
   const { withFeedback, feedbackOptions } = useTracesConfig();
   const { rows } = useTracesList();
-  const { selection, selectTrace, closeTrace, selectSpan, setSpanTab, setSpanView, selectScore, highlightSpans } =
+  const { selection, selectRow, closeTrace, selectSpan, setSpanTab, setSpanView, selectScore, highlightSpans } =
     useTracesSelection();
   const traceId = selection.traceId;
   const spanId = selection.spanId;
@@ -127,7 +162,13 @@ export function TracesExplorerPanel({
     ? trace?.scores?.records.find(score => score.id === selection.scoreId)
     : undefined;
 
-  const { handlePreviousTrace, handleNextTrace } = useTraceListNavigation(rows, traceId, null, selectTrace);
+  // Steps through the listed rows, span rows included, from whichever row is open.
+  const openIndex = selectedRowIndex(rows, selection);
+  const rowAt = (index: number) => (openIndex >= 0 ? rows[index] : undefined);
+  const previousRow = rowAt(openIndex - 1);
+  const nextRow = rowAt(openIndex + 1);
+  const handlePreviousTrace = previousRow && !hideRowNavigation ? () => selectRow(previousRow) : undefined;
+  const handleNextTrace = nextRow && !hideRowNavigation ? () => selectRow(nextRow) : undefined;
 
   const isFullThreadOpen = !!traceId && fullThreadTraceId === traceId;
   const depth = isFullThreadOpen ? 3 : 2;
@@ -138,7 +179,9 @@ export function TracesExplorerPanel({
   const listedRow = rows.find(row => row.traceId === traceId);
   const entityType = listedRow?.entityType ?? anchorSpan?.entityType;
   const isAgent = entityType === EntityType.AGENT;
-  const panelSize = spanId ? (isAgent ? 'full' : 'wide') : isAgent ? 'wide' : 'half';
+  // Messages in the right-hand column keep that column open, so the drawer stays as wide as with a span.
+  const spanColumnOpen = !!spanId || (!!messagesInSpanColumn && isAgent);
+  const panelSize = spanColumnOpen ? (isAgent ? 'full' : 'wide') : isAgent ? 'wide' : 'half';
 
   return (
     <>
@@ -184,6 +227,21 @@ export function TracesExplorerPanel({
         onNext={handleNextTrace}
         showPartialThread
         onHighlightSpans={highlightSpans}
+        reviewTabSlot={
+          renderReview
+            ? ({ traceId: tid, rootSpan }) => (
+                <Fragment key={tid}>
+                  {renderReview({
+                    traceId: tid,
+                    rootSpan,
+                    withFeedback: !!withFeedback,
+                    feedbackOptions,
+                    onScoreSelect: selectScore,
+                  })}
+                </Fragment>
+              )
+            : undefined
+        }
         feedbackTabBadge={withFeedback ? trace?.feedbackCount : undefined}
         feedbackTabSlot={
           withFeedback && renderFeedback
@@ -212,6 +270,8 @@ export function TracesExplorerPanel({
                 ) : null
             : undefined
         }
+        defaultSideView={defaultSideView}
+        messagesInSpanColumn={messagesInSpanColumn}
         headerActionsSlot={traceId && headerActionsSlot ? headerActionsSlot({ traceId, spans }) : undefined}
       />
       {/* Rendered after the trace panel: DataPanel stacking follows DOM order. */}

@@ -568,9 +568,9 @@ describe('TracesExplorer', () => {
   });
 
   describe('when a trace opens, the drawer width follows its entity', () => {
-    const openDrawerSize = async (tracesPage: typeof twoTracesPage) => {
+    const openDrawerSize = async (tracesPage: typeof twoTracesPage, panelProps?: Partial<TracesExplorerPanelProps>) => {
       setExplorerHandlers(traceQueryCapabilities, tracesPage);
-      const { queryClient } = renderExplorer();
+      const { queryClient } = renderExplorer({ panelProps });
       await settle(queryClient);
 
       fireEvent.click(traceRow('What is the weather in Paris'));
@@ -585,6 +585,10 @@ describe('TracesExplorer', () => {
 
     it('opens a workflow trace at half width', async () => {
       expect(await openDrawerSize(workflowTracesPage)).toBe('half');
+    });
+
+    it('opens an agent trace full width when Messages take the right-hand column', async () => {
+      expect(await openDrawerSize(twoTracesPage, { messagesInSpanColumn: true })).toBe('full');
     });
   });
 
@@ -1330,6 +1334,17 @@ describe('TracesExplorer', () => {
 
       expect(onTraceQuery).not.toHaveBeenCalled();
     });
+  });
+
+  it('drops the header arrows when the host steps through rows itself', async () => {
+    setExplorerHandlers();
+    const { queryClient } = renderExplorer({ panelProps: { hideRowNavigation: true } });
+    await settle(queryClient);
+    fireEvent.click(traceRow('What is the weather in Paris'));
+    const panel = within(await screen.findByRole('dialog', { name: 'Trace details' }));
+    await settle(queryClient);
+    expect(panel.queryByRole('button', { name: 'Go to next trace' })).toBeNull();
+    expect(panel.queryByRole('button', { name: 'Go to previous trace' })).toBeNull();
   });
 
   it('does not carry a feedback draft into another selected trace', async () => {

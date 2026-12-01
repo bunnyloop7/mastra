@@ -110,11 +110,24 @@ describe('TraceColumnsMenu', () => {
       expect(screen.getByRole('menuitemcheckbox', { name: 'Resource ID' })).toBeTruthy();
       expect(screen.getByRole('menuitemcheckbox', { name: 'Trace ID' })).toBeTruthy();
       expect(screen.getByRole('menuitemcheckbox', { name: 'Primitive ID' })).toBeTruthy();
-      // Start is already a fixed column, so it is not offered again as a custom one.
-      expect(screen.queryByRole('menuitemcheckbox', { name: /start/i })).toBeNull();
+      // Start is a built-in column, offered once (to hide it), not again as a custom one.
+      expect(screen.getAllByRole('menuitemcheckbox', { name: /start/i })).toHaveLength(1);
 
       fireEvent.click(threadId);
       expect(defaultProps.onAddCustomColumn).toHaveBeenCalledWith('threadId');
+    });
+
+    it('shows Start and Outcome ticked and hides one on click', async () => {
+      render(<TraceColumnsMenu {...defaultProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+
+      const start = await screen.findByRole('menuitemcheckbox', { name: 'Start' });
+      expect(start.getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByRole('menuitemcheckbox', { name: 'Outcome' }).getAttribute('aria-checked')).toBe('true');
+
+      fireEvent.click(start);
+      expect(defaultProps.onToggleColumn).toHaveBeenCalledWith('startTime');
     });
 
     it('ticks the ones already showing and removes one on click', async () => {

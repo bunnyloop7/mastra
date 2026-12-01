@@ -72,6 +72,15 @@ describe('trace list columns', () => {
       );
     });
 
+    it('keeps Name readable and lets previews shrink further when compact', () => {
+      expect(
+        buildTraceListColumns(
+          { visibleColumns: ['input', 'output'], customColumns: [], metadataKeys: [] },
+          { compact: true },
+        ),
+      ).toBe('11rem 13rem minmax(5rem,1fr) minmax(5rem,1fr) 7rem 9rem');
+    });
+
     it('gives Output its own flexible track and keeps Name bounded without Input', () => {
       expect(buildTraceListColumns({ visibleColumns: ['output'], customColumns: [], metadataKeys: [] })).toBe(
         '11rem 14rem minmax(8rem,1fr) 7rem 9rem',
@@ -161,6 +170,39 @@ describe('trace list columns', () => {
     });
   });
 
+  describe('when Start or Outcome is hidden', () => {
+    const hidden: TraceColumnPreferences = {
+      visibleColumns: ['input', 'output'],
+      customColumns: [],
+      metadataKeys: [],
+      hiddenColumns: ['startTime', 'outcome'],
+    };
+
+    it('shows both unless hidden', () => {
+      expect(hasTraceColumn(DEFAULT_TRACE_COLUMN_PREFERENCES, 'startTime')).toBe(true);
+      expect(hasTraceColumn(DEFAULT_TRACE_COLUMN_PREFERENCES, 'outcome')).toBe(true);
+      expect(hasTraceColumn(hidden, 'startTime')).toBe(false);
+    });
+
+    it('leaves them out of the grid and its keys', () => {
+      expect(buildTraceListColumnKeys(hidden)).toEqual(['name', 'input', 'output']);
+      expect(buildTraceListColumns(hidden)).toBe('14rem minmax(8rem,1fr) minmax(8rem,1fr)');
+    });
+
+    it('keeps the Status column of lists without outcomes', () => {
+      expect(buildTraceListColumnKeys(hidden, { outcomeColumn: false })).toEqual(['name', 'input', 'output', 'status']);
+    });
+
+    it('toggles one back on', () => {
+      expect(toggleTraceColumn(hidden, 'startTime').hiddenColumns).toEqual(['outcome']);
+      expect(toggleTraceColumn(DEFAULT_TRACE_COLUMN_PREFERENCES, 'outcome').hiddenColumns).toEqual(['outcome']);
+    });
+
+    it('remembers them across a reload', () => {
+      expect(parseTraceColumnPreferences(serializeTraceColumnPreferences(hidden))).toEqual(hidden);
+    });
+  });
+
   describe('when saved preferences are missing for a list with its own defaults', () => {
     it('falls back to those defaults', () => {
       const spanDefaults = TRACE_COLUMN_CATALOGS.spans.defaults;
@@ -209,6 +251,7 @@ describe('trace list columns', () => {
 
     it('offers traces their standard columns with usage and metadata', () => {
       expect(TRACE_COLUMN_CATALOGS.traces).toEqual({
+        builtInColumns: ['startTime', 'outcome'],
         standardColumns: [
           'type',
           'input',
@@ -227,6 +270,7 @@ describe('trace list columns', () => {
 
     it('offers spans their own columns, without usage or metadata they do not carry', () => {
       expect(TRACE_COLUMN_CATALOGS.spans).toEqual({
+        builtInColumns: ['startTime', 'outcome'],
         standardColumns: [
           'type',
           'input',
@@ -247,6 +291,7 @@ describe('trace list columns', () => {
 
     it('offers threads their own columns, with the message count but without usage or metadata', () => {
       expect(TRACE_COLUMN_CATALOGS.threads).toEqual({
+        builtInColumns: ['startTime'],
         standardColumns: [
           'type',
           'input',

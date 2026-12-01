@@ -12,7 +12,14 @@ export { SpanDataPanelView, type SpanDataPanelViewProps } from './span-data-pane
 export { TraceThreadPanelView, type TraceThreadPanelViewProps } from './trace-thread-panel-view';
 export { TraceThreadItemView, type TraceThreadItemViewProps } from './trace-thread-item-view';
 export { FeedbackThread, type FeedbackThreadProps } from './feedback-thread';
-export { TracesListView, type TracesListViewProps, type TracesListViewTrace } from './traces-list-view';
+export {
+  TracesListView,
+  tracesListRowKey,
+  type TracesListExtraColumn,
+  type TracesListSelection,
+  type TracesListViewProps,
+  type TracesListViewTrace,
+} from './traces-list-view';
 export { TracesPageSkeleton, type TracesPageSkeletonProps } from './traces-page-skeleton';
 export { TracesErrorContent, type TracesErrorContentProps } from './traces-error-content';
 export { NoTracesInfo, type NoTracesInfoProps } from './no-traces-info';

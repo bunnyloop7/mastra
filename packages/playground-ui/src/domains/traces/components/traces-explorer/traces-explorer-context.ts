@@ -60,6 +60,8 @@ export type TracesFiltersContextValue = TracesFiltersActions & {
 
 export type TracesSelectionActions = {
   selectTrace: (traceId: string) => void;
+  /** Opens a listed row: its trace, on its span when the row is a span row. */
+  selectRow: (row: TracesListViewTrace) => void;
   closeTrace: () => void;
   selectSpan: (spanId: string | null) => void;
   setSpanTab: (tab: SpanTab) => void;

@@ -10,6 +10,7 @@ import type {
   TracePanelMessagesProps,
   TracePanelScoreDialogProps,
   TracePanelSpan,
+  TraceSideView,
   TraceSpanView,
 } from './trace-panel';
 import { getTraceRootSpan, getTraceThreadId } from './trace-thread-context';
@@ -61,6 +62,9 @@ export interface TraceSpanPanelViewProps {
   onPrevious?: () => void;
   onNext?: () => void;
   onSaveAsDatasetItem?: TracePanelDatasetButtonProps['onSaveAsDatasetItem'];
+  reviewTabBadge?: ReactNode;
+  /** Renders the side column's Review view for the trace and its displayed root. */
+  reviewTabSlot?: (args: { traceId: string; rootSpan: TracePanelSpan | undefined }) => ReactNode;
   feedbackTabBadge?: ReactNode;
   /** Renders the trace's feedback in the side column's Feedback view. */
   feedbackTabSlot?: (args: { traceId: string }) => ReactNode;
@@ -86,6 +90,14 @@ export interface TraceSpanPanelViewProps {
   headerSlot?: ReactNode;
   /** Integration actions displayed alongside the trace controls. */
   headerActionsSlot?: ReactNode;
+  /** The side column's view until the reader picks another; defaults to the first one offered. */
+  defaultSideView?: TraceSideView;
+  /**
+   * Show Messages in the right-hand column instead of the side column, switched with the open span from
+   * that column's header, so the side column holds its other views alone (e.g. the review form) while
+   * the conversation stays on screen.
+   */
+  messagesInSpanColumn?: boolean;
   /** Accessible drawer name; defaults to the trace id. */
   title?: string;
   spanView?: TraceSpanView;
@@ -131,6 +143,8 @@ export function TraceSpanPanelView({
   onPrevious,
   onNext,
   onSaveAsDatasetItem,
+  reviewTabBadge,
+  reviewTabSlot,
   feedbackTabBadge,
   feedbackTabSlot,
   showPartialThread,
@@ -143,6 +157,8 @@ export function TraceSpanPanelView({
   depth,
   headerSlot,
   headerActionsSlot,
+  defaultSideView,
+  messagesInSpanColumn = false,
   title,
   spanView,
   onSpanViewChange,
@@ -156,6 +172,26 @@ export function TraceSpanPanelView({
   const hasMessages = !!(traceId && showPartialThread && threadId);
   // A single-trace thread would show exactly what the Messages column already shows.
   const fullThreadId = hasMessages && threadHasOtherTraces && onOpenFullThread ? threadId : undefined;
+  const messages =
+    hasMessages &&
+    renderMessages({
+      spans: fullTrace?.spans,
+      isLoading: fullTrace?.isLoading,
+      error: fullTrace?.error,
+      onHighlightSpans,
+    });
+  const messagesInColumn = messagesInSpanColumn && !!messages;
+  const spanDetailProps = {
+    span: selectedSpan?.span,
+    isLoading: selectedSpan?.isLoading,
+    activeTab: spanActiveTab,
+    onTabChange: onSpanTabChange,
+    feedbackTabBadge: spanFeedbackTabBadge,
+    feedbackTabSlot: spanFeedbackTabSlot,
+    traceSpans: fullTrace?.spans,
+    input: spanInput,
+    output: spanOutput,
+  };
 
   return (
     <TracePanel
@@ -203,21 +239,16 @@ export function TraceSpanPanelView({
           <TracePanel.Body
             side={
               traceId &&
-              (hasMessages || feedbackTabSlot || scoresTabSlot) && (
+              ((hasMessages && !messagesInColumn) || reviewTabSlot || feedbackTabSlot || scoresTabSlot) && (
                 <TracePanel.Side
-                  messages={
-                    hasMessages &&
-                    renderMessages({
-                      spans: fullTrace?.spans,
-                      isLoading: fullTrace?.isLoading,
-                      error: fullTrace?.error,
-                      onHighlightSpans,
-                    })
-                  }
+                  messages={messagesInColumn ? undefined : messages}
+                  review={reviewTabSlot?.({ traceId, rootSpan })}
+                  reviewCount={reviewTabBadge}
                   feedback={feedbackTabSlot?.({ traceId })}
                   feedbackCount={feedbackTabBadge}
                   scores={scoresTabSlot?.({ traceId, rootSpanId: rootSpan?.spanId })}
                   scoresCount={scoresTabBadge}
+                  defaultView={defaultSideView}
                   actions={
                     fullThreadId && <TracePanel.OpenFullThreadButton onClick={() => onOpenFullThread?.(fullThreadId)} />
                   }
@@ -234,18 +265,13 @@ export function TraceSpanPanelView({
               />
             }
             span={
-              <TracePanel.SpanDetail
-                span={selectedSpan?.span}
-                isLoading={selectedSpan?.isLoading}
-                activeTab={spanActiveTab}
-                onTabChange={onSpanTabChange}
-                feedbackTabBadge={spanFeedbackTabBadge}
-                feedbackTabSlot={spanFeedbackTabSlot}
-                traceSpans={fullTrace?.spans}
-                input={spanInput}
-                output={spanOutput}
-              />
+              messagesInColumn ? (
+                <TracePanel.SpanColumn {...spanDetailProps} messages={messages} />
+              ) : (
+                <TracePanel.SpanDetail {...spanDetailProps} />
+              )
             }
+            keepSpanColumn={messagesInColumn}
           />
         }
         dialogs={

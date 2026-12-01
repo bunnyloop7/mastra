@@ -67,6 +67,23 @@ describe('saved view columns', () => {
     expect(applySavedView(saved, new URLSearchParams()).columns).toEqual(DEFAULT_TRACE_COLUMN_PREFERENCES);
   });
 
+  it('keep Start and Outcome hidden when the view hid them', () => {
+    const columns: TraceColumnPreferences = { ...traceColumns, hiddenColumns: ['startTime', 'outcome'] };
+    const saved = savedViewFromSearchParams('traces', new URLSearchParams(), { columns });
+    expect(saved.columns?.slice(0, 2)).toEqual([
+      { id: 'startTime', visible: false },
+      { id: 'outcome', visible: false },
+    ]);
+    expect(applySavedView(saved, new URLSearchParams()).columns).toEqual(columns);
+  });
+
+  it('drop a hidden Outcome on the threads page, whose rows carry none', () => {
+    const saved = savedViewFromSearchParams('threads', new URLSearchParams(), {
+      columns: { visibleColumns: ['input'], customColumns: [], metadataKeys: [], hiddenColumns: ['outcome'] },
+    });
+    expect(saved.columns?.some(column => column.id === 'outcome')).toBe(false);
+  });
+
   it('apply on the threads page as the thread columns they were saved from', () => {
     const threadColumns: TraceColumnPreferences = {
       visibleColumns: ['input', 'traceCount', 'timeToFirstChunk', 'timeToFirstToken'],

@@ -65,9 +65,11 @@ import {
   TRACE_COLUMN_CATALOGS,
   TRACE_CUSTOM_COLUMN_FIELDS,
   TRACE_USAGE_COLUMNS,
+  isTraceBuiltInColumn,
   isTraceCustomColumn,
 } from '@/domains/traces/trace-list-columns';
 import type {
+  TraceBuiltInColumn,
   TraceColumnPreferences,
   TraceColumnScope,
   TraceCustomColumn,
@@ -330,8 +332,8 @@ const standardColumns = (scope: TraceColumnScope): readonly TraceOptionalColumn[
 };
 
 /**
- * A page's column preferences as saved-view columns: every standard column in catalog order with its
- * visibility, then the custom columns (shown ones first, in their order) and the metadata columns.
+ * A page's column preferences as saved-view columns: any hidden built-in columns, every standard
+ * column in catalog order with its visibility, then the custom columns (shown ones first, in their order) and the metadata columns.
  */
 export function savedViewColumnsFromPreferences(
   scope: TraceColumnScope,
@@ -339,7 +341,9 @@ export function savedViewColumnsFromPreferences(
 ): SavedViewColumn[] {
   const visible = new Set(preferences.visibleColumns);
   const shownCustom = new Set<string>(preferences.customColumns);
+  const hidden = new Set<string>(preferences.hiddenColumns);
   return [
+    ...TRACE_COLUMN_CATALOGS[scope].builtInColumns.filter(id => hidden.has(id)).map(id => ({ id, visible: false })),
     ...standardColumns(scope).map(id => ({ id, visible: visible.has(id) })),
     ...preferences.customColumns.map(field => ({ id: SAVED_VIEW_CUSTOM_COLUMN_PREFIX + field, visible: true })),
     ...TRACE_CUSTOM_COLUMN_FIELDS.filter(field => !shownCustom.has(field)).map(field => ({
@@ -361,7 +365,13 @@ export function columnPreferencesFromSavedView(
   const visibleColumns: TraceOptionalColumn[] = [];
   const customColumns: TraceCustomColumn[] = [];
   const metadataKeys: string[] = [];
+  const builtIn = new Set<string>(TRACE_COLUMN_CATALOGS[scope].builtInColumns);
+  const hiddenColumns: TraceBuiltInColumn[] = [];
   for (const { id, visible } of columns) {
+    if (isTraceBuiltInColumn(id)) {
+      if (!visible && builtIn.has(id)) hiddenColumns.push(id);
+      continue;
+    }
     if (!visible) continue;
     if (standard.has(id)) {
       visibleColumns.push(id as TraceOptionalColumn);
@@ -373,7 +383,7 @@ export function columnPreferencesFromSavedView(
       if (key) metadataKeys.push(key);
     }
   }
-  return { visibleColumns, customColumns, metadataKeys };
+  return { visibleColumns, customColumns, metadataKeys, ...(hiddenColumns.length > 0 && { hiddenColumns }) };
 }
 
 /**

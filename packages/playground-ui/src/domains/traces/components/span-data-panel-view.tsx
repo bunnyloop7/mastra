@@ -52,6 +52,8 @@ export interface SpanDataPanelViewProps extends TraceToolCallsProps {
   output?: ReactNode;
   /** Extra classes for the panel root (e.g. flattening the card when nested in the trace panel). */
   className?: string;
+  /** At the start of the header, before the span's name, e.g. the span column's Messages / Span switch. */
+  headerLead?: ReactNode;
 }
 
 /**
@@ -79,6 +81,7 @@ export function SpanDataPanelView({
   input,
   output,
   className,
+  headerLead,
 }: SpanDataPanelViewProps) {
   return (
     <SpanDataPanel
@@ -92,7 +95,16 @@ export function SpanDataPanelView({
       navigation={navigation}
       header={
         <SpanDataPanel.Header
-          identity={<SpanDataPanel.Identity />}
+          identity={
+            headerLead ? (
+              <>
+                {headerLead}
+                <SpanDataPanel.Identity />
+              </>
+            ) : (
+              <SpanDataPanel.Identity />
+            )
+          }
           actions={
             <>
               {onShowTrace && <SpanDataPanel.ShowTraceButton onShowTrace={onShowTrace} />}

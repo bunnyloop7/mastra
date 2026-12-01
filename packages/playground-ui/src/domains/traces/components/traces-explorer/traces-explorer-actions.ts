@@ -77,6 +77,34 @@ export const clearSelection = (selection: TracesSelection): TracesSelection => (
 export const selectTrace = (selection: TracesSelection, traceId: string | null): TracesSelection =>
   traceId ? { traceId, spanView: selection.spanView, highlightSpanIds: [] } : clearSelection(selection);
 
+/** A listed row: a trace's root row, or a span row (a span list, or a host listing spans beside traces). */
+type ListRow = { traceId: string; spanId?: string | null; parentSpanId?: string | null };
+
+const isSpanRow = (row: ListRow) => row.parentSpanId != null && row.spanId != null;
+
+/**
+ * Opens a row: a trace row opens its trace, a span row opens its trace on that span. Either way it
+ * starts fresh, like `selectTrace`.
+ */
+export const selectRow = (selection: TracesSelection, row: ListRow): TracesSelection => {
+  const next = selectTrace(selection, row.traceId);
+  return isSpanRow(row) ? { ...next, spanId: row.spanId ?? undefined } : next;
+};
+
+/**
+ * The open row's index, or -1: the span row of the open span, else the open trace's own row, else
+ * any row of that trace.
+ */
+export const selectedRowIndex = (rows: readonly ListRow[], selection: TracesSelection): number => {
+  const { traceId, spanId } = selection;
+  if (!traceId) return -1;
+  const onTrace = (row: ListRow) => row.traceId === traceId;
+  const atSpan = spanId ? rows.findIndex(row => onTrace(row) && isSpanRow(row) && row.spanId === spanId) : -1;
+  if (atSpan >= 0) return atSpan;
+  const own = rows.findIndex(row => onTrace(row) && !isSpanRow(row));
+  return own >= 0 ? own : rows.findIndex(onTrace);
+};
+
 /**
  * The open tab stays, so stepping through spans compares the same tab; the score belongs to the
  * previous span and is dropped with it.

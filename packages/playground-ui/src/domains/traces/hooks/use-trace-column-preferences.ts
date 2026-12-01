@@ -14,7 +14,7 @@ import type {
   TraceColumnPreferences,
   TraceColumnScope,
   TraceCustomColumn,
-  TraceOptionalColumn,
+  TraceToggleableColumn,
 } from '../trace-list-columns';
 
 function readPreferences(storageKey: string, defaults: TraceColumnPreferences): TraceColumnPreferences {
@@ -65,7 +65,7 @@ export function useTraceColumnPreferences({ scope = 'traces' }: { scope?: TraceC
   };
 
   const setPreferences = (next: TraceColumnPreferences) => commit(() => next);
-  const toggleColumn = (column: TraceOptionalColumn) => commit(current => toggleTraceColumn(current, column));
+  const toggleColumn = (column: TraceToggleableColumn) => commit(current => toggleTraceColumn(current, column));
   const addMetadataColumn = (key: string) => commit(current => addTraceMetadataColumn(current, key));
   const removeMetadataColumn = (key: string) => commit(current => removeTraceMetadataColumn(current, key));
   const addCustomColumn = (field: TraceCustomColumn) => commit(current => addTraceCustomColumn(current, field));

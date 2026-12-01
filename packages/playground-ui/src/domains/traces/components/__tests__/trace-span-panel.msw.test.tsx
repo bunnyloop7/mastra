@@ -309,6 +309,29 @@ describe('TraceSpanPanel', () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   });
 
+  describe('when Messages go in the right-hand column', () => {
+    it('leaves the side column to its other views and shows the turn on the right', async () => {
+      installHandlers();
+      const { queryClient } = renderPanel({
+        showPartialThread: true,
+        messagesInSpanColumn: true,
+        reviewTabSlot: () => <p>Review form</p>,
+      });
+
+      expect(await screen.findByText('Review form')).toBeTruthy();
+      expect(await screen.findByTestId('messages-panel')).toBeTruthy();
+      const messages = screen.getByRole('region', { name: 'Messages' });
+      expect(
+        within(messages)
+          .getAllByRole('tab')
+          .map(tab => tab.textContent),
+      ).toEqual(['Messages', 'Span']);
+      // The side column offers no Messages tab of its own.
+      expect(screen.getAllByRole('tab', { name: /messages/i })).toHaveLength(1);
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    });
+  });
+
   describe('given partial thread is enabled without a complete agent thread context', () => {
     it('when the trace has no thread id, then the Messages column is absent', () => {
       installHandlers();

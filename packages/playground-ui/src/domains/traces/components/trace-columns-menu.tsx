@@ -5,12 +5,13 @@ import {
   TRACE_CUSTOM_COLUMN_FIELDS,
   TRACE_CUSTOM_COLUMN_LABELS,
   TRACE_USAGE_COLUMNS,
+  hasTraceColumn,
 } from '../trace-list-columns';
 import type {
   TraceColumnCatalog,
   TraceColumnPreferences,
   TraceCustomColumn,
-  TraceOptionalColumn,
+  TraceToggleableColumn,
 } from '../trace-list-columns';
 import { Combobox } from '@/ds/components/Combobox';
 import {
@@ -33,7 +34,9 @@ import { IconPlusMedium } from '@/ds/icons/central/IconPlusMedium';
 
 const EMPTY_KEYS: readonly string[] = [];
 
-const COLUMN_LABELS: Record<TraceOptionalColumn, string> = {
+const COLUMN_LABELS: Record<TraceToggleableColumn, string> = {
+  startTime: 'Start',
+  outcome: 'Outcome',
   type: 'Primitive type',
   input: 'Input',
   output: 'Output',
@@ -60,7 +63,7 @@ type TraceColumnsMenuProps = {
   usageDisabledReason?: string;
   /** When false (server without the trace-query API), metadata columns can't be added. Defaults to true. */
   withQueryTrace?: boolean;
-  onToggleColumn: (column: TraceOptionalColumn) => void;
+  onToggleColumn: (column: TraceToggleableColumn) => void;
   onAddCustomColumn: (field: TraceCustomColumn) => void;
   onRemoveCustomColumn: (field: TraceCustomColumn) => void;
   onAddMetadataColumn: (key: string) => void;
@@ -127,10 +130,10 @@ export function TraceColumnsMenu({
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="start" className="min-w-56">
           <DropdownMenu.Label>Standard columns</DropdownMenu.Label>
-          {catalog.standardColumns.map(column => (
+          {[...catalog.builtInColumns, ...catalog.standardColumns].map(column => (
             <DropdownMenu.CheckboxItem
               key={column}
-              checked={preferences.visibleColumns.includes(column)}
+              checked={hasTraceColumn(preferences, column)}
               onCheckedChange={() => onToggleColumn(column)}
             >
               {COLUMN_LABELS[column]}

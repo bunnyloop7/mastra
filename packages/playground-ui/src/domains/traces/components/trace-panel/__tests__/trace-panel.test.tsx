@@ -233,6 +233,36 @@ describe('TracePanel', () => {
       expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Scores']);
     });
 
+    it('places the Review view after Messages and before Feedback and Scores', async () => {
+      render(
+        <Panel
+          body={
+            <TracePanel.Body
+              side={
+                <TracePanel.Side
+                  messages={<p>Host messages</p>}
+                  review={<p>Host review</p>}
+                  reviewCount={3}
+                  feedback={<p>Host feedback</p>}
+                  scores={<p>Host scores</p>}
+                />
+              }
+              main={spanTree()}
+            />
+          }
+        />,
+      );
+
+      await screen.findByText('Host messages');
+
+      expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+        'Messages',
+        'Review (3)',
+        'Feedback',
+        'Scores',
+      ]);
+    });
+
     it('draws no header without the header slot', async () => {
       render(<Panel />);
 
@@ -446,6 +476,84 @@ describe('TracePanel', () => {
     });
   });
 
+  describe('when Messages share the right-hand column with the span', () => {
+    const column = (initialSpanId?: string) =>
+      render(
+        <Panel
+          initialSpanId={initialSpanId}
+          body={
+            <TracePanel.Body
+              main={spanTree()}
+              span={<TracePanel.SpanColumn span={spanDetailById.child1?.span} messages={<p>Host messages</p>} />}
+              keepSpanColumn
+            />
+          }
+        />,
+      );
+    const switchTabs = () =>
+      within(screen.getByRole('tablist'))
+        .getAllByRole('tab')
+        .map(tab => [tab.textContent, tab.getAttribute('aria-selected')]);
+
+    it('opens on Messages while no span is open', async () => {
+      column();
+
+      expect(await screen.findByText('Host messages')).toBeTruthy();
+      expect(switchTabs()).toEqual([
+        ['Messages', 'true'],
+        ['Span', 'false'],
+      ]);
+    });
+
+    it('shows a span picked in the tree, with the switch beside its name', async () => {
+      column();
+
+      fireEvent.click(await treeRow('First tool call'));
+
+      const panel = await screen.findByRole('region', { name: 'First tool call' });
+      expect(within(panel).getByRole('tab', { name: /span/i }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.queryByText('Host messages')).toBeNull();
+    });
+
+    it('goes back to Messages from the switch, keeping the span open', async () => {
+      const onSpanSelect = vi.fn<(spanId: string | undefined) => void>();
+      render(
+        <Panel
+          initialSpanId="child1"
+          onSpanSelect={onSpanSelect}
+          body={
+            <TracePanel.Body
+              main={spanTree()}
+              span={<TracePanel.SpanColumn span={spanDetailById.child1?.span} messages={<p>Host messages</p>} />}
+              keepSpanColumn
+            />
+          }
+        />,
+      );
+
+      fireEvent.click(await screen.findByRole('tab', { name: /messages/i }));
+
+      expect(await screen.findByText('Host messages')).toBeTruthy();
+      expect(onSpanSelect).not.toHaveBeenCalledWith(undefined);
+    });
+
+    it('goes back to Messages when the span is closed', async () => {
+      column('child1');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Close span' }));
+
+      expect(await screen.findByText('Host messages')).toBeTruthy();
+    });
+
+    it('says to pick a span when Span is chosen with none open', async () => {
+      column();
+
+      fireEvent.click(await screen.findByRole('tab', { name: /span/i }));
+
+      expect(screen.getByText('Pick a span in the tree to see it here.')).toBeTruthy();
+    });
+  });
+
   describe('when the host can start scorers', () => {
     const composeScoring = (side: ReactNode) => {
       const onTriggerScorer = vi.fn(() => Promise.resolve());
@@ -488,6 +596,15 @@ describe('TracePanel', () => {
       await scoreWithHelpfulness();
 
       expect(await screen.findByText('Host scores')).toBeTruthy();
+    });
+
+    it('opens the Review view once the scorer started when Review holds the scores', async () => {
+      composeScoring(<TracePanel.Side messages={<p>Host messages</p>} review={<p>Host review</p>} />);
+      await screen.findByText('Host messages');
+
+      await scoreWithHelpfulness();
+
+      expect(await screen.findByText('Host review')).toBeTruthy();
     });
 
     it('stays on the open view when the side column offers no Scores', async () => {

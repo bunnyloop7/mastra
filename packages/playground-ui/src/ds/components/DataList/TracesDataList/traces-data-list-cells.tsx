@@ -30,9 +30,11 @@ export interface TracesDataListNameCellProps {
   /** When true, the leading level icon is wrapped in a Trace/Subtrace tooltip. Off by default —
    *  only meaningful in branches mode, where rows mix root traces and subtraces. */
   showLevelTooltip?: boolean;
+  /** Wrap a long name onto a second line instead of cutting it off. */
+  wrap?: boolean;
 }
 
-export function TracesDataListNameCell({ name, parentSpanId, showLevelTooltip }: TracesDataListNameCellProps) {
+export function TracesDataListNameCell({ name, parentSpanId, showLevelTooltip, wrap }: TracesDataListNameCellProps) {
   const isRoot = parentSpanId == null;
   const Icon = isRoot ? IconCodeTree : IconArrowCornerDownRight;
   const label = isRoot ? 'Trace' : 'Subtrace';
@@ -54,7 +56,12 @@ export function TracesDataListNameCell({ name, parentSpanId, showLevelTooltip }:
       ) : (
         icon
       )}
-      <span className="min-w-0 truncate">{name || '-'}</span>
+      <span
+        className={cn('min-w-0', wrap ? 'line-clamp-2 break-words whitespace-normal' : 'truncate')}
+        title={wrap ? (name ?? undefined) : undefined}
+      >
+        {name || '-'}
+      </span>
     </DataListCell>
   );
 }

@@ -15,9 +15,11 @@ import {
   isSelectionEmpty,
   resolveTracesDateWindow,
   sanitizeTracesFilters,
+  selectRow,
   selectScore,
   selectSpan,
   selectTrace,
+  selectedRowIndex,
   setSpanTab,
   setSpanView,
 } from '../traces-explorer-actions';
@@ -49,6 +51,50 @@ describe('selectTrace', () => {
     it('clears the selection', () => {
       expect(selectTrace(openTrace, null)).toEqual({ spanView: 'timeline', highlightSpanIds: [] });
     });
+  });
+});
+
+describe('selectRow', () => {
+  it('opens a trace row on its trace, starting fresh', () => {
+    expect(selectRow(openTrace, { traceId: 'trace-b', spanId: 'root-b', parentSpanId: null })).toEqual({
+      traceId: 'trace-b',
+      spanView: 'timeline',
+      highlightSpanIds: [],
+    });
+  });
+
+  it('opens a span row on its span', () => {
+    expect(selectRow(openTrace, { traceId: 'trace-b', spanId: 'tool-b', parentSpanId: 'root-b' })).toEqual({
+      traceId: 'trace-b',
+      spanId: 'tool-b',
+      spanView: 'timeline',
+      highlightSpanIds: [],
+    });
+  });
+});
+
+describe('selectedRowIndex', () => {
+  const rows = [
+    { traceId: 'trace-a', spanId: 'tool-a', parentSpanId: 'root-a' },
+    { traceId: 'trace-a', spanId: 'root-a', parentSpanId: null },
+    { traceId: 'trace-b', spanId: 'tool-b', parentSpanId: 'root-b' },
+  ];
+  const at = (traceId?: string, spanId?: string) =>
+    selectedRowIndex(rows, { ...EMPTY_TRACES_SELECTION, traceId, spanId });
+
+  it('finds the span row of the open span', () => {
+    expect(at('trace-a', 'tool-a')).toBe(0);
+  });
+
+  it('falls back to the trace’s own row, then any row of the trace', () => {
+    expect(at('trace-a')).toBe(1);
+    expect(at('trace-a', 'unlisted-span')).toBe(1);
+    expect(at('trace-b')).toBe(2);
+  });
+
+  it('is -1 when nothing listed is open', () => {
+    expect(at()).toBe(-1);
+    expect(at('trace-z')).toBe(-1);
   });
 });
 

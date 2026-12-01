@@ -16,6 +16,7 @@ import {
   selectScore,
   selectSpan,
   selectTrace,
+  selectRow,
   setSpanTab,
   setSpanView,
 } from './traces-explorer-actions';
@@ -184,6 +185,7 @@ export function TracesExplorerRoot({
 
     const selectionActions: TracesSelectionActions = {
       selectTrace: traceId => updateSelection(selectTrace(latest.current.selection, traceId)),
+      selectRow: row => updateSelection(selectRow(latest.current.selection, row)),
       closeTrace: () => updateSelection(selectTrace(latest.current.selection, null)),
       selectSpan: spanId => updateSelection(selectSpan(latest.current.selection, spanId)),
       setSpanTab: tab => updateSelection(setSpanTab(latest.current.selection, tab)),

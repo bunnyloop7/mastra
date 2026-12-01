@@ -18,6 +18,18 @@ export const TRACE_OPTIONAL_COLUMNS = [
 
 export type TraceOptionalColumn = (typeof TRACE_OPTIONAL_COLUMNS)[number];
 
+/**
+ * Columns every list shows unless the person hides them: Start, and the outcome (Outcome + Stop
+ * reason, or Status in lists without outcomes). Kept apart from `visibleColumns` so preferences and
+ * saved views written before they could be hidden keep showing them.
+ */
+export const TRACE_BUILT_IN_COLUMNS = ['startTime', 'outcome'] as const;
+
+export type TraceBuiltInColumn = (typeof TRACE_BUILT_IN_COLUMNS)[number];
+
+/** Any column the picker can show or hide. */
+export type TraceToggleableColumn = TraceOptionalColumn | TraceBuiltInColumn;
+
 export const TRACE_USAGE_COLUMNS = [
   'inputTokens',
   'outputTokens',
@@ -41,6 +53,8 @@ export type TraceColumnPreferences = {
   readonly visibleColumns: readonly TraceOptionalColumn[];
   readonly customColumns: readonly TraceCustomColumn[];
   readonly metadataKeys: readonly string[];
+  /** Built-in columns the person hid. Missing means none. */
+  readonly hiddenColumns?: readonly TraceBuiltInColumn[];
 };
 
 import type { TraceUsageSummary } from '@mastra/react/hooks/traces';
@@ -58,6 +72,8 @@ export type TraceColumnScope = 'traces' | 'spans' | 'threads';
 export type TraceColumnCatalog = {
   /** Plain columns offered in the picker, in menu order. */
   readonly standardColumns: readonly TraceOptionalColumn[];
+  /** Built-in columns the picker lets the person hide. */
+  readonly builtInColumns: readonly TraceBuiltInColumn[];
   /** Whether rows carry token and cost usage. */
   readonly usage: boolean;
   /** Whether rows carry metadata that can be shown as columns. */
@@ -77,6 +93,7 @@ export const TRACE_COLUMN_CATALOGS: Record<TraceColumnScope, TraceColumnCatalog>
       'endTime',
       'environment',
     ],
+    builtInColumns: TRACE_BUILT_IN_COLUMNS,
     usage: true,
     metadata: true,
     defaults: DEFAULT_TRACE_COLUMN_PREFERENCES,
@@ -94,6 +111,7 @@ export const TRACE_COLUMN_CATALOGS: Record<TraceColumnScope, TraceColumnCatalog>
       'model',
       'provider',
     ],
+    builtInColumns: TRACE_BUILT_IN_COLUMNS,
     usage: false,
     metadata: false,
     defaults: { visibleColumns: ['type', 'input', 'output', 'duration'], customColumns: [], metadataKeys: [] },
@@ -110,6 +128,8 @@ export const TRACE_COLUMN_CATALOGS: Record<TraceColumnScope, TraceColumnCatalog>
       'endTime',
       'environment',
     ],
+    // Thread rows carry no outcome; their Status column stays.
+    builtInColumns: ['startTime'],
     usage: false,
     metadata: false,
     defaults: {
@@ -128,6 +148,7 @@ const TRACE_COLUMN_PREFERENCES_MIGRATABLE_VERSIONS = new Set<unknown>([2, 3, TRA
 const TRACE_COLUMN_SET = new Set<string>(TRACE_OPTIONAL_COLUMNS);
 const TRACE_USAGE_COLUMN_SET = new Set<TraceOptionalColumn>(TRACE_USAGE_COLUMNS);
 const TRACE_CUSTOM_COLUMN_SET = new Set<string>(TRACE_CUSTOM_COLUMN_FIELDS);
+const TRACE_BUILT_IN_COLUMN_SET = new Set<string>(TRACE_BUILT_IN_COLUMNS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -135,6 +156,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isTraceOptionalColumn(value: unknown): value is TraceOptionalColumn {
   return typeof value === 'string' && TRACE_COLUMN_SET.has(value);
+}
+
+export function isTraceBuiltInColumn(value: unknown): value is TraceBuiltInColumn {
+  return typeof value === 'string' && TRACE_BUILT_IN_COLUMN_SET.has(value);
 }
 
 export function isTraceCustomColumn(value: unknown): value is TraceCustomColumn {
@@ -175,10 +200,15 @@ export function parseTraceColumnPreferences(
       ? [...new Set(parsed.customColumns.filter(isTraceCustomColumn))]
       : [];
 
+    const hiddenColumns = Array.isArray(parsed.hiddenColumns)
+      ? [...new Set(parsed.hiddenColumns.filter(isTraceBuiltInColumn))]
+      : [];
+
     return {
       visibleColumns,
       customColumns,
       metadataKeys: uniqueMetadataKeys(parsed.metadataKeys),
+      ...(hiddenColumns.length > 0 && { hiddenColumns }),
     };
   } catch {
     return defaults;
@@ -191,6 +221,7 @@ export function serializeTraceColumnPreferences(preferences: TraceColumnPreferen
     visibleColumns: preferences.visibleColumns,
     customColumns: preferences.customColumns,
     metadataKeys: preferences.metadataKeys,
+    ...(preferences.hiddenColumns?.length && { hiddenColumns: preferences.hiddenColumns }),
   });
 }
 
@@ -200,13 +231,14 @@ export function buildTraceListColumnKeys(
   { outcomeColumn = true }: { outcomeColumn?: boolean } = {},
 ): string[] {
   const visible = new Set(preferences.visibleColumns);
-  const keys = ['startTime'];
+  const keys: string[] = [];
+  if (hasTraceColumn(preferences, 'startTime')) keys.push('startTime');
   if (visible.has('type')) keys.push('type');
   keys.push('name');
   if (visible.has('input')) keys.push('input');
   if (visible.has('output')) keys.push('output');
-  keys.push('status');
-  if (outcomeColumn) keys.push('stopReason');
+  if (!outcomeColumn) keys.push('status');
+  else if (hasTraceColumn(preferences, 'outcome')) keys.push('status', 'stopReason');
   for (const column of [
     'duration',
     'traceCount',
@@ -227,21 +259,26 @@ export function buildTraceListColumnKeys(
 
 export function buildTraceListColumns(
   preferences: TraceColumnPreferences,
-  { outcomeColumn = true }: { outcomeColumn?: boolean } = {},
+  { outcomeColumn = true, compact = false }: { outcomeColumn?: boolean; compact?: boolean } = {},
 ): string {
   const visible = new Set(preferences.visibleColumns);
   // Name is bounded when Input or Output is visible so they (1fr each) absorb the free space;
   // without either, Name is the flexible track that fills the grid.
-  const columns = ['11rem'];
+  const columns: string[] = [];
+  if (hasTraceColumn(preferences, 'startTime')) columns.push('11rem');
   const hasPreview = visible.has('input') || visible.has('output');
 
   if (visible.has('type')) columns.push('7rem');
-  columns.push(hasPreview ? '14rem' : 'minmax(8rem,1fr)');
-  if (visible.has('input')) columns.push('minmax(8rem,1fr)');
-  if (visible.has('output')) columns.push('minmax(8rem,1fr)');
+  // Compact leaves room for host columns: previews shrink further, and Name (which wraps to two
+  // lines there) keeps enough room to read in full.
+  const preview = compact ? 'minmax(5rem,1fr)' : 'minmax(8rem,1fr)';
+  columns.push(hasPreview ? (compact ? '13rem' : '14rem') : preview);
+  if (visible.has('input')) columns.push(preview);
+  if (visible.has('output')) columns.push(preview);
 
   // With outcomes, Status becomes Outcome (room for `Interrupted`) followed by Stop reason.
-  columns.push(...(outcomeColumn ? ['7rem', '9rem'] : ['6rem']));
+  if (!outcomeColumn) columns.push('6rem');
+  else if (hasTraceColumn(preferences, 'outcome')) columns.push('7rem', '9rem');
 
   if (visible.has('duration')) columns.push('7rem');
   if (visible.has('traceCount')) columns.push('6rem');
@@ -294,7 +331,9 @@ export function formatTraceMetadataValue(
   }
 }
 
-export function hasTraceColumn(preferences: TraceColumnPreferences, column: TraceOptionalColumn): boolean {
+/** Optional columns show when picked; built-in ones show unless hidden. */
+export function hasTraceColumn(preferences: TraceColumnPreferences, column: TraceToggleableColumn): boolean {
+  if (isTraceBuiltInColumn(column)) return !preferences.hiddenColumns?.includes(column);
   return preferences.visibleColumns.includes(column);
 }
 
@@ -319,8 +358,13 @@ export function withoutUnrecordedStreamingColumns(
 
 export function toggleTraceColumn(
   preferences: TraceColumnPreferences,
-  column: TraceOptionalColumn,
+  column: TraceToggleableColumn,
 ): TraceColumnPreferences {
+  if (isTraceBuiltInColumn(column)) {
+    const hidden = preferences.hiddenColumns ?? [];
+    const hiddenColumns = hidden.includes(column) ? hidden.filter(c => c !== column) : [...hidden, column];
+    return { ...preferences, hiddenColumns };
+  }
   return {
     ...preferences,
     visibleColumns: preferences.visibleColumns.includes(column)

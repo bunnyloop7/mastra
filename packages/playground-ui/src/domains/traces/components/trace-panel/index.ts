@@ -27,6 +27,7 @@ import {
 } from './trace-panel-main';
 import { TracePanelRoot } from './trace-panel-root';
 import { TracePanelMessages, TracePanelOpenFullThreadButton, TracePanelSide } from './trace-panel-side';
+import { TracePanelSpanColumn } from './trace-panel-span-column';
 import { TracePanelSpanDetail } from './trace-panel-span-detail';
 
 /**
@@ -102,6 +103,7 @@ export const TracePanel = Object.assign(TracePanelRoot, {
   RootError: TracePanelRootError,
   UnavailableFeaturesNotice: TracePanelUnavailableFeaturesNotice,
   SpanDetail: TracePanelSpanDetail,
+  SpanColumn: TracePanelSpanColumn,
 });
 
 export { useTracePanel } from './trace-panel-context';
@@ -128,4 +130,5 @@ export type {
   TracePanelOpenFullThreadButtonProps,
   TracePanelSideProps,
 } from './trace-panel-side';
+export type { TracePanelSpanColumnProps } from './trace-panel-span-column';
 export type { TracePanelSpanDetailProps } from './trace-panel-span-detail';

@@ -46,6 +46,7 @@ export type { TracesExplorerListProps } from './traces-explorer-list';
 export type {
   TracesExplorerPanelDatasetDialogArgs,
   TracesExplorerPanelFeedbackArgs,
+  TracesExplorerPanelReviewArgs,
   TracesExplorerPanelProps,
   TracesExplorerPanelSpanFeedbackArgs,
   TracesExplorerPanelThreadArgs,

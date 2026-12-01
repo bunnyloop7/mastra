@@ -43,6 +43,8 @@ export interface TracePanelBodyProps {
   main: ReactNode;
   /** The resizable column on the right, shown while a span is open; typically a `TracePanel.SpanDetail`. */
   span?: ReactNode;
+  /** Show the span column with no span open too, e.g. a `TracePanel.SpanColumn` that has Messages to show. */
+  keepSpanColumn?: boolean;
 }
 
 /**
@@ -51,7 +53,7 @@ export interface TracePanelBodyProps {
  * main column takes the rest. Search matches are highlighted across every column while a query is active,
  * and the first match in the span column is brought into view when it opens.
  */
-export function TracePanelBody({ side, main, span }: TracePanelBodyProps) {
+export function TracePanelBody({ side, main, span, keepSpanColumn = false }: TracePanelBodyProps) {
   const { query, layoutKey, selectedSpanId } = useTracePanel();
   // A single hook call on the common ancestor covers both the span tree and the span detail, so span
   // names and payload values highlight together.
@@ -59,7 +61,7 @@ export function TracePanelBody({ side, main, span }: TracePanelBodyProps) {
   // Scoped to the span column only: a match deep in a large payload sits below the fold, and the
   // span tree must never be scrolled by this.
   const { ref: scrollToMatchRef } = useScrollToFirstHighlight<HTMLDivElement>(query, selectedSpanId);
-  const showSpan = !!span && !!selectedSpanId;
+  const showSpan = !!span && (!!selectedSpanId || keepSpanColumn);
 
   // The side and span columns are sized in pixels: they keep their width when the drawer resizes
   // (it widens when a span opens) and when the span column comes and goes; only the main column in
