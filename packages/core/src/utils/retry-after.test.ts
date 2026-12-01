@@ -26,6 +26,25 @@ describe('getRetryAfterMs', () => {
     expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': 'Tue, 15 Sep 2026 11:59:55 GMT' }), NOW)).toBeUndefined();
   });
 
+  it('ignores ISO-8601 Retry-After timestamps and falls back to the cause chain', () => {
+    const inner = errorWithHeaders({ 'retry-after': '5' });
+    const outer = errorWithHeaders({ 'retry-after': '2026-09-16T12:00:05Z' }, inner);
+
+    expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': '2026-09-16T12:00:05Z' }), NOW)).toBeUndefined();
+    expect(getRetryAfterMs(outer, NOW)).toBe(5_000);
+  });
+
+  it('parses asctime HTTP-date values as UTC', () => {
+    expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': 'Tue Sep 15 12:00:05 2026' }), NOW)).toBe(5_000);
+    const novNow = Date.parse('1994-11-06T08:49:32.000Z');
+    expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': 'Sun Nov  6 08:49:37 1994' }), novNow)).toBe(5_000);
+  });
+
+  it('preserves delay-seconds parsing for zero and trimmed integer values', () => {
+    expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': '0' }), NOW)).toBe(0);
+    expect(getRetryAfterMs(errorWithHeaders({ 'retry-after': ' 12 ' }), NOW)).toBe(12_000);
+  });
+
   it('matches header names case-insensitively', () => {
     expect(getRetryAfterMs(errorWithHeaders({ 'Retry-After': '5' }), NOW)).toBe(5_000);
   });

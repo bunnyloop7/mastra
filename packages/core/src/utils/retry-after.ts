@@ -51,6 +51,15 @@ function parseRetryAfterMsHeader(value: string): number | undefined {
   return Number.isFinite(milliseconds) ? milliseconds : undefined;
 }
 
+const DAY = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)';
+const DAY_LONG = '(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)';
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
+const TIME = '\\d{2}:\\d{2}:\\d{2}';
+const IMF_OR_RFC850_DATE_RE = new RegExp(
+  `^(?:${DAY}, \\d{2} ${MONTH} \\d{4}|${DAY_LONG}, \\d{2}-${MONTH}-\\d{2}) ${TIME} GMT$`,
+);
+const ASCTIME_DATE_RE = new RegExp(`^${DAY} ${MONTH} (?: \\d|\\d{2}) ${TIME} \\d{4}$`);
+
 /** `Retry-After` is either delay-seconds or an HTTP-date. */
 function parseRetryAfterHeader(value: string, now: number): number | undefined {
   const normalizedValue = value.trim();
@@ -63,7 +72,12 @@ function parseRetryAfterHeader(value: string, now: number): number | undefined {
     return undefined;
   }
 
-  const retryAt = Date.parse(normalizedValue);
+  const isAsctime = ASCTIME_DATE_RE.test(normalizedValue);
+  if (!isAsctime && !IMF_OR_RFC850_DATE_RE.test(normalizedValue)) {
+    return undefined;
+  }
+
+  const retryAt = Date.parse(isAsctime ? `${normalizedValue} GMT` : normalizedValue);
   return Number.isFinite(retryAt) && retryAt > now ? retryAt - now : undefined;
 }
 
